@@ -1,7 +1,7 @@
 {
   "artifacts": [
     {
-      "at": "2026-11-16T02:30:02.440923Z",
+      "at": "2026-12-18T06:41:46.058939Z",
       "kind": "inventory",
       "open": {
         "href": "https://github.com/wlyaaaaa/steam-millennium-config-backup/blob/HEAD/docs/wardrobe.md",
@@ -9,10 +9,10 @@
       },
       "public": "same",
       "status": "completed",
-      "title": "11月16日 衣橱清单"
+      "title": "12月18日 衣橱清单"
     },
     {
-      "at": "2026-11-16T03:29:14.569774Z",
+      "at": "2026-12-18T06:42:10.904558Z",
       "kind": "inventory",
       "open": {
         "href": "https://github.com/wlyaaaaa/steam-millennium-config-backup/blob/HEAD/docs/wardrobe-history.md",
@@ -23,12 +23,22 @@
       "title": "换装记录"
     }
   ],
-  "at": "2026-11-16T03:32:49.803034Z",
+  "at": "2026-12-18T06:42:10.904558Z",
   "metrics": {
     "code_files": 8,
     "config_files": 4,
     "docs_files": 2,
     "history": [
+      {
+        "added": [],
+        "at": "2026-12-18T06:41:46.058939Z",
+        "files_changed": 15,
+        "removed": [],
+        "state_text": "已保存",
+        "text": "多了：无；少了：无；皮肤：Adwaita-for-Steam → Adwaita-for-Steam；设置或清单变化 15 个文件",
+        "theme_after": "Adwaita-for-Steam",
+        "theme_before": "Adwaita-for-Steam"
+      },
       {
         "added": [],
         "at": "2026-11-16T02:30:02.440923Z",
@@ -50,18 +60,8 @@
         "theme_before": "Adwaita-for-Steam"
       },
       {
-        "added": [],
-        "at": "2026-10-19T02:30:01.490669Z",
-        "files_changed": 6,
-        "removed": [],
-        "state_text": "已保存",
-        "text": "多了：无；少了：无；皮肤：Adwaita-for-Steam → Adwaita-for-Steam；设置或清单变化 6 个文件",
-        "theme_after": "Adwaita-for-Steam",
-        "theme_before": "Adwaita-for-Steam"
-      },
-      {
         "added": null,
-        "at": "2026-09-28T02:30:01.363501Z",
+        "at": "2026-10-19T02:30:01.490669Z",
         "removed": null,
         "state_text": "已保存",
         "text": "可用历史起点；没有更早一份可比",
@@ -79,10 +79,10 @@
   },
   "scope": "已保存的换装记录",
   "size": {
-    "docs_chars": 3283,
-    "code_lines": 2405,
-    "code_chars": 100323,
-    "at": "2026-11-30T22:57:28.977779+00:00"
+    "at": "2026-12-18T06:42:10.904558Z",
+    "code_chars": 101377,
+    "code_lines": 2435,
+    "docs_chars": 3283
   },
   "v": 1
 }

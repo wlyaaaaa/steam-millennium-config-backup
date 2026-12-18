@@ -331,23 +331,6 @@
         }
       }
     },
-    "Hide games list": {
-      "default": "no",
-      "description": "Shows games list only when mouse is near the left side of the window",
-      "section": "Library",
-      "tab": "Extras",
-      "values": {
-        "no": {},
-        "yes": {
-          "TargetCss": {
-            "affects": [
-              ".*"
-            ],
-            "src": "adwaita/extras/library/sidebar-hover.css"
-          }
-        }
-      }
-    },
     "Login QR code": {
       "default": "Show",
       "description": "Changes visibility of QR code in the Login window",
@@ -541,28 +524,32 @@
   },
   "Patches": [
     {
-      "MatchRegexString": "^Steam$",
-      "TargetCss": "injectors/millennium/full.css"
+      "MatchRegexString": ".DesktopUI",
+      "TargetCss": "injectors/millennium/full.css",
+      "TargetJs": "adwaita/js/main/main.js"
     },
     {
       "MatchRegexString": ".friendsui-container",
-      "TargetCss": "injectors/millennium/full.css"
+      "TargetCss": "injectors/millennium/full.css",
+      "TargetJs": "adwaita/js/chat/chat.js"
     },
     {
       "MatchRegexString": "Supernav$",
-      "TargetCss": "adwaita/base.css"
+      "TargetCss": "adwaita/css/shared.css"
     },
     {
       "MatchRegexString": "Menu$",
-      "TargetCss": "adwaita/base.css"
+      "TargetCss": "adwaita/css/shared.css"
     },
     {
       "MatchRegexString": ".ModalDialogPopup",
-      "TargetCss": "injectors/millennium/full.css"
+      "TargetCss": "injectors/millennium/full.css",
+      "TargetJs": "adwaita/js/dialogs/dialogs.js"
     },
     {
       "MatchRegexString": ".FullModalOverlay",
-      "TargetCss": "injectors/millennium/full.css"
+      "TargetCss": "injectors/millennium/full.css",
+      "TargetJs": "adwaita/js/dialogs/dialogs.js"
     }
   ],
   "UseDefaultPatches": false,
@@ -580,5 +567,5 @@
     "GNOME",
     "GTK"
   ],
-  "version": "4.4"
+  "version": "5.0-beta"
 }

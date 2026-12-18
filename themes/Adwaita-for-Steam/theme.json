@@ -306,17 +306,6 @@
         "Yes": {}
       }
     },
-    "Show Library Sidebar on hover": {
-      "type": "checkbox",
-      "values": {
-        "No": {},
-        "Yes": {
-          "adwaita/extras/library/sidebar-hover.css": [
-            "desktop"
-          ]
-        }
-      }
-    },
     "Show URL on Store and Community pages": {
       "type": "checkbox",
       "values": {
@@ -413,5 +402,5 @@
     ]
   },
   "target": "Desktop",
-  "version": "4.4"
+  "version": "4.5"
 }

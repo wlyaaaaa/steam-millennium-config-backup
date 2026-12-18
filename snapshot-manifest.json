@@ -22,19 +22,19 @@
       "plugin-private settings are not inspected; recheck in each plugin"
     ]
   },
-  "created_utc": "2026-11-16T02:30:02.440923Z",
+  "created_utc": "2026-12-18T06:41:46.058939Z",
   "files": [
     {
-      "bytes": 5564,
+      "bytes": 5563,
       "path": "config/config.json",
       "role": "settings",
-      "sha256": "e0091e364139a9331ac63ec1c82338d230668bbb3b79b8a5510b4ffdc6859a69"
+      "sha256": "54c3ebc0882156e8eef4efa645d84a96d6110e126e31849bccf6d751aea3e2e7"
     },
     {
-      "bytes": 593,
+      "bytes": 1772,
       "path": "config/quick.css",
       "role": "settings",
-      "sha256": "427ef036a237a8e275cd128d419b371db50525fd39c081a378cd690d17d8c4e4"
+      "sha256": "d4d5d6e4fec787f6123b76c869eca356ff4d8bd51dcdc31a3a05c1331424f6d3"
     },
     {
       "bytes": 87,
@@ -46,49 +46,49 @@
       "bytes": 111,
       "path": "plugins/extendium/metadata.json",
       "role": "inventory_only",
-      "sha256": "a7a73a570c8252517a3503876f932e042807714dd92dde5da21a0ae6fa25365b"
+      "sha256": "de360005f3bad3d769fd0ddff91ca5b9cc497ad4c259df80a514143a7d307107"
     },
     {
       "bytes": 422,
       "path": "plugins/extendium/plugin.json",
       "role": "inventory_only",
-      "sha256": "a1a7e7651294b2e1da1ca891ad2bd26dc906bff18d38de9ecae3a3adce44e6e2"
+      "sha256": "5bc3989fb16c69747b04862cf14f9a8995dcdb0f208a7e381aab20550e8d2abc"
     },
     {
       "bytes": 111,
       "path": "plugins/hltb-for-millennium/metadata.json",
       "role": "inventory_only",
-      "sha256": "784c7ae0fa5171c4ef6b0295f4f3abe73b3cd8adc986ac896530d56b8ad135a1"
+      "sha256": "6f51b11d644f4b3db2084819d4c0990ff459212feae393bba75f7ae90a8471c5"
     },
     {
       "bytes": 307,
       "path": "plugins/hltb-for-millennium/plugin.json",
       "role": "inventory_only",
-      "sha256": "9f66e78a27c8f0193bd765a80df27383e7e82d2743218c7146bba2f69f5e3ffb"
+      "sha256": "15872ad0e3c225a6b9bc465361368c81f7a822173d582e29ad7f8f86e44f4fec"
     },
     {
       "bytes": 111,
       "path": "plugins/size-on-disk/metadata.json",
       "role": "inventory_only",
-      "sha256": "299c3af4b4a239200d9fa4636e3c90e73366b82b5b103c71a42d78012d55e317"
+      "sha256": "9d4781369f77d8471c9f7ff66ab227e8ff86f86dfc8a104ce7b1bb3942262c76"
     },
     {
       "bytes": 283,
       "path": "plugins/size-on-disk/plugin.json",
       "role": "inventory_only",
-      "sha256": "a37c946c1f8b04d3a9ad1cee6d3e82be3a637f10fae45af27fe68c4562d5c532"
+      "sha256": "e4f58347f93e87923dd24ba79102ef1d5d87c938e1e881ba22302eb3e88632f6"
     },
     {
       "bytes": 111,
       "path": "plugins/steam-easygrid/metadata.json",
       "role": "inventory_only",
-      "sha256": "1323c8b67c8ea6777fa7d467b7e2804247d64d56ba68fda9989c052ade32963f"
+      "sha256": "618666866dbff1246b478ff797d8d9d3cc322b4815cee30a3f2331dc40bff704"
     },
     {
       "bytes": 284,
       "path": "plugins/steam-easygrid/plugin.json",
       "role": "inventory_only",
-      "sha256": "1bd5a425e4c65b35d7b6a2760383641ed77bc837dbf45fba40ca56296d7da078"
+      "sha256": "f5f77f4dd205ea16fbf4f719c6fe212def70ba63454fbf2c73c2de1b9335a64c"
     },
     {
       "bytes": 111,
@@ -106,25 +106,25 @@
       "bytes": 113,
       "path": "themes/Adwaita-for-Steam/metadata.json",
       "role": "inventory_only",
-      "sha256": "f9b1c5bd1431582c232179921a56f4a589cdf9d95ecc395b0eaa31260070e328"
+      "sha256": "cc1818cabfd4cd3ff26422c030fc57c98ce2c6d826a256870471dda708effd24"
     },
     {
-      "bytes": 14060,
+      "bytes": 13844,
       "path": "themes/Adwaita-for-Steam/skin.json",
       "role": "inventory_only",
-      "sha256": "121a9f9da23211cd0922c6adb1b1d92b5ca2648b5940d155f7e726a84b2b0820"
+      "sha256": "09b95eebf337e2bae4b70c291c0cb65d59b784f24fefdaa7b33b3a847d50ad68"
     },
     {
-      "bytes": 9380,
+      "bytes": 9147,
       "path": "themes/Adwaita-for-Steam/theme.json",
       "role": "inventory_only",
-      "sha256": "20acae49abccfaa5f81c7dc391d6f68781ce8668b4d0fa7ed0a6008e2b590fcb"
+      "sha256": "bfc60af7d445329ff767843e92377245f9dbe0e4e20e992eb3f83744081fc481"
     },
     {
       "bytes": 101,
       "path": "themes/Zehn/metadata.json",
       "role": "inventory_only",
-      "sha256": "dbc7c80cff0a82bcf7c0bc6d9b54b0cb2788730cfda9fa99bda1158bd297f2a0"
+      "sha256": "52092a8c419a5b9d67b25b8ed8427f37ceede802dc56541c48a8467eafbe8fe8"
     },
     {
       "bytes": 1085,
@@ -133,10 +133,10 @@
       "sha256": "6a59c1327d3a0786d95270b329e0562ed02baf8813c7b4477f9a5fcf0f8695bc"
     },
     {
-      "bytes": 21153,
+      "bytes": 21171,
       "path": "themes/Zehn/skin.json",
       "role": "inventory_only",
-      "sha256": "e1f12cc10ae552099cf27e3db2bc3fe01d192fe4d5173f400f5dca1f688bf7b6"
+      "sha256": "ad5a63ce915c53c1323d6eaf236d58fd579c4d3e47d9883150767f8d3776f68a"
     },
     {
       "bytes": 75,
@@ -145,11 +145,11 @@
       "sha256": "ec5c9acf036c72c52e5d85d2a23005cef07d2ea8893293b67f58251de4d0f18a"
     }
   ],
-  "generation": "20261116T023002Z-32ad9aadecda",
+  "generation": "20261218T064146Z-21fd8a4a5fb8",
   "schema": "millennium.snapshot.v2",
   "tool_version": "2.0.1",
   "versions": {
-    "millennium": "v3.6.2",
-    "steam": "11.22.14.96"
+    "millennium": "v3.7.0",
+    "steam": "11.34.72.15"
   }
 }

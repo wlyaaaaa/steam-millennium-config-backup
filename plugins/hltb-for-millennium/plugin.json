@@ -4,5 +4,5 @@
   "common_name": "HLTB for Steam",
   "description": "Displays How Long To Beat completion times on game pages",
   "name": "hltb-for-millennium",
-  "version": "2.1.0"
+  "version": "2.3.0"
 }

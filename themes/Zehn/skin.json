@@ -599,18 +599,18 @@
   "Patches": [
     {
       "MatchRegexString": "^Steam Big Picture Mode$",
-      "TargetCss": "css/main.css",
-      "TargetJs": "js/bigpicture.js"
+      "TargetCss": "css/main---.css",
+      "TargetJs": "js/bigpicture---.js"
     },
     {
       "MatchRegexString": "^QuickAccess_",
-      "TargetCss": "css/main.css",
-      "TargetJs": "js/bigpicture.js"
+      "TargetCss": "css/main---.css",
+      "TargetJs": "js/bigpicture---.js"
     },
     {
       "MatchRegexString": "^MainMenu_",
-      "TargetCss": "css/main.css",
-      "TargetJs": "js/bigpicture.js"
+      "TargetCss": "css/main---.css",
+      "TargetJs": "js/bigpicture---.js"
     },
     {
       "MatchRegexString": "broadcaststatus",
@@ -715,5 +715,5 @@
     "Fluent",
     "Windows 10"
   ],
-  "version": "2026.10.13"
+  "version": "2026.12.10"
 }

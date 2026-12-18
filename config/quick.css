@@ -1,21 +1,51 @@
-/* 将全盘所有界面的滚动条收窄为 4px 极简细线 */
-::-webkit-scrollbar {
+/* 纯白 + 正绿(#00A650) 持久配色覆盖（主题升级时不会被覆盖） */
+:root {
+    --adw-color-scheme: light !important;
+    --adw-system-accent: #00a650 !important;
+    --adw-accent-bg-light: #00a650 !important;
+    --adw-window-bg: #ffffff !important;
+    --adw-view-bg: #ffffff !important;
+    --adw-headerbar-bg: #ffffff !important;
+    --adw-sidebar-bg: #f0f2f6 !important;
+    --adw-sidebar-backdrop: #f5f6f8 !important;
+    --adw-secondary-sidebar-bg: #f2f4f7 !important;
+    --adw-card-bg: #f7f8fa !important;
+    --adw-dialog-bg: #ffffff !important;
+    --adw-popover-bg: #ffffff !important;
+}
+
+/* 非 OverlayScrollbars 容器的滚动条收窄为 4px 极简细线 */
+:not([data-overlayscrollbars-viewport~="scrollbarHidden"])::-webkit-scrollbar {
     width: 4px !important;
     height: 4px !important;
 }
 
-/* 滚动条滑块：变成半透明淡灰色，圆角包裹 */
-::-webkit-scrollbar-thumb {
-    background: rgba(0, 0, 0, 0.1) !important;
+:not([data-overlayscrollbars-viewport~="scrollbarHidden"])::-webkit-scrollbar-thumb {
+    background: rgba(0, 0, 0, 0.12) !important;
     border-radius: 4px !important;
 }
 
-/* 鼠标悬浮在滚动条上时才稍微加深，平时极简隐形 */
-::-webkit-scrollbar-thumb:hover {
-    background: rgba(0, 0, 0, 0.25) !important;
+:not([data-overlayscrollbars-viewport~="scrollbarHidden"])::-webkit-scrollbar-thumb:hover {
+    background: rgba(0, 0, 0, 0.28) !important;
 }
 
-/* 轨道完全透明，消灭大灰条 */
-::-webkit-scrollbar-track {
+:not([data-overlayscrollbars-viewport~="scrollbarHidden"])::-webkit-scrollbar-track {
     background: transparent !important;
+}
+
+/* 适配 Easy SteamGrid (SGDB) 按钮为浅色白底样式 */
+.easygrid-button button.DialogButton {
+    background: rgba(0, 0, 0, 0.06) !important;
+    color: rgba(0, 0, 6, 0.82) !important;
+    border-radius: 9px !important;
+    box-shadow: none !important;
+}
+
+.easygrid-button button.DialogButton:hover {
+    background: rgba(0, 0, 0, 0.12) !important;
+    color: rgba(0, 0, 6, 0.95) !important;
+}
+
+.easygrid-button button.DialogButton:active {
+    background: rgba(0, 0, 0, 0.18) !important;
 }

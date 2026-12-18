@@ -1,6 +1,6 @@
 {
   "general": {
-    "accentColor": "#00ff00",
+    "accentColor": "#00a650",
     "checkForMillenniumUpdates": true,
     "checkForPluginAndThemeUpdates": true,
     "injectCSS": true,
@@ -36,7 +36,7 @@
     "conditions": {
       "Adwaita-for-Steam": {
         "Accent color": "System",
-        "Color scheme": "System",
+        "Color scheme": "Light",
         "Color theme": "Adwaita",
         "Font": "Adwaita",
         "Hide What's New shelf": "no",
