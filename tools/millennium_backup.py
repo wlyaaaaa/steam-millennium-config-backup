@@ -18,6 +18,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 import uuid
 from typing import Any, Callable
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -480,7 +481,15 @@ def write_bundle(root: Path, files: dict[str, bytes], manifest: dict) -> None:
             atomic_write(path_for(staging, p), b)
         atomic_json(staging / MANIFEST, manifest)
         verify_bundle(staging)
-        os.replace(staging, root)
+        # Windows can deny a directory rename while a reader holds a child open.
+        for delay in (0.025, 0.075, 0.15, None):
+            try:
+                os.replace(staging, root)
+                break
+            except PermissionError as exc:
+                if delay is None or getattr(exc, "winerror", None) != 5 or root.exists():
+                    raise
+                time.sleep(delay)
         (root / "building.json").unlink()
     except Exception:
         remove_owned_tree(staging)
@@ -729,6 +738,14 @@ class SnapshotStore:
                 files_check, check = read_source(self.source, fallback=fallback, file_warnings=file_warnings)
                 if files_check != files or check != observation:
                     raise BackupError("source_changed_during_collection")
+                skipped = {w["relative_path"] for w in file_warnings}
+                if file_warnings:
+                    # Only a fully readable scan can confirm deletions. Keep saving
+                    # files that were read, without claiming retained paths as new.
+                    skipped.update(previous.keys() - files.keys())
+                    files = previous | files
+                    if sum(map(len, files.values())) > MAX_TOTAL:
+                        raise BackupError("snapshot_size_limit")
                 # No clock throttle. Even no-change verifies actual files and source.
                 if (previous_manifest and files == previous and previous_manifest.get("versions", {}) == (versions or {})
                         and previous_manifest.get("coverage", {}).get("omitted_core_fields", []) == observation["omitted_core_fields"]):
@@ -755,7 +772,6 @@ class SnapshotStore:
                     "destinationRoot": str(self.destination), "copiedFiles": len(files),
                     "generation": manifest["generation"], "manifest_sha256": pointer["manifest_sha256"]})
                 self.prune(keep, manifest["generation"])
-                skipped = {w["relative_path"] for w in file_warnings}
                 return self.receipt("complete" if file_warnings else outcome,
                                     generation=manifest["generation"], verified_files=len(files),
                                     recovered=recovered, omitted_core_fields=observation["omitted_core_fields"],
@@ -1029,6 +1045,10 @@ def restore_plan(bundle: Path, target: Path) -> tuple[dict, dict[str, bytes]]:
                 if not live.is_file():
                     blockers.append("missing_component_file:" + rel)
                 elif validate_payload(rel, read_bytes(live)) != validate_payload(rel, files[rel]):
+                    blockers.append("component_version_mismatch:" + rel)
+            elif group == "themes" and filename in ("theme.json", "options.json", "waifus.json"):
+                # An updater can add a new definition without changing skin.json.
+                if path_for(target, rel).exists():
                     blockers.append("component_version_mismatch:" + rel)
         if group == "themes":
             skin_rel = f"themes/{name}/skin.json"

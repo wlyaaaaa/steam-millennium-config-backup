@@ -406,6 +406,19 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(plan['status'], 'blocked')
         self.assertTrue(any('version_mismatch' in x for x in plan['blockers']))
 
+    def test_new_theme_definition_invalidates_existing_restore_plan(self):
+        self.snap()
+        target = self.root / 'target'
+        fixture(target)
+        put(target, 'config/config.json', core('newer'))
+        plan, _ = m.restore_plan(self.dest, target)
+        put(target, 'themes/Test/options.json', b'[{"name":"new","default":')
+        with self.assertRaisesRegex(m.BackupError, 'restore_preflight_blocked'):
+            m.restore(self.dest, target, expected_plan=plan['plan_sha256'])
+        self.assertEqual((target / 'config/config.json').read_bytes(), m.encoded(core('newer')))
+        put(target, 'themes/Test/options.json', b'[{"name":"new","default":true}]')
+        self.assertEqual(m.restore_plan(self.dest, target)[0]['status'], 'blocked')
+
     def test_stale_restore_plan_rejected(self):
         self.snap()
         target = self.root / 'target'

@@ -110,6 +110,9 @@ class WarningTests(unittest.TestCase):
             fixture(source); store = m.SnapshotStore(source, dest)
             first = store.snapshot()
             put(source, "config/config.json", core("red"))
+            moved = "themes/Test/metadata.json"
+            previous = (source / moved).read_bytes()
+            (source / moved).rename(root / "moved.json")
             original = m.read_bytes
             for code in (225, 226, None):
                 def blocked(path):
@@ -125,6 +128,10 @@ class WarningTests(unittest.TestCase):
                 files, manifest = m.verify_bundle(dest)
                 self.assertEqual(m.parse_json(files["config/config.json"], "test")["general"]["accentColor"], "red")
                 self.assertIn("config/config.json", result["updated_files"])
+                self.assertEqual(files[moved], previous)
+                self.assertNotIn(moved, result["updated_files"])
+            store.snapshot()
+            self.assertNotIn(moved, m.verify_bundle(dest)[0])
             source.joinpath("config/config.json").rename(source / "config/missing.json")
             with self.assertRaises(FileNotFoundError): store.snapshot()
 
