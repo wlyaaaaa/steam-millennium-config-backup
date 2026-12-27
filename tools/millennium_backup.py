@@ -1018,7 +1018,7 @@ def restore_plan(bundle: Path, target: Path) -> tuple[dict, dict[str, bytes]]:
     files, manifest = verify_bundle(bundle)
     if (target / JOURNAL).exists():
         raise BackupError("pending_transaction")
-    core, omitted = project_core(parse_json(files["config/config.json"], "core"))
+    core, _ = project_core(parse_json(files["config/config.json"], "core"))
     current = parse_json(read_bytes(path_for(target, "config/config.json")), "target-core")
     if not isinstance(current, dict):
         raise BackupError("target_config_object_required")
@@ -1046,10 +1046,10 @@ def restore_plan(bundle: Path, target: Path) -> tuple[dict, dict[str, bytes]]:
                     blockers.append("missing_component_file:" + rel)
                 elif validate_payload(rel, read_bytes(live)) != validate_payload(rel, files[rel]):
                     blockers.append("component_version_mismatch:" + rel)
-            elif group == "themes" and filename in ("theme.json", "options.json", "waifus.json"):
-                # An updater can add a new definition without changing skin.json.
-                if path_for(target, rel).exists():
-                    blockers.append("component_version_mismatch:" + rel)
+            elif rel != required and path_for(target, rel).exists():
+                # Updates can add definitions or revision metadata without changing
+                # skin.json or plugin.json. Installation state is excluded above.
+                blockers.append("component_version_mismatch:" + rel)
         if group == "themes":
             skin_rel = f"themes/{name}/skin.json"
             if skin_rel in files:
@@ -1068,7 +1068,7 @@ def restore_plan(bundle: Path, target: Path) -> tuple[dict, dict[str, bytes]]:
     if "config/quick.css" in files:
         writes["config/quick.css"] = files["config/quick.css"]
     warnings += ["plugin_private_settings_not_restored", "component_program_assets_must_be_installed", "steam_ui_acceptance_separate"]
-    if omitted:
+    if manifest.get("coverage", {}).get("omitted_core_fields"):
         warnings.append("unsupported_core_fields_omitted")
     plan = {"schema": "millennium.restore-plan.v2", "write_mode": "zero_write", "status": "blocked" if blockers else "ready",
             "generation": manifest["generation"], "target": str(target), "blockers": sorted(set(blockers)), "warnings": warnings,
