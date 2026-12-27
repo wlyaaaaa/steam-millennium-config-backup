@@ -429,6 +429,15 @@ def verify_bundle(root: Path, *, allow_pending: bool = False, protected_missing=
     manifest = parse_json(manifest_data, MANIFEST)
     if not isinstance(manifest, dict) or manifest.get("schema") != SCHEMA or not GENERATION.fullmatch(str(manifest.get("generation", ""))):
         raise BackupError("unsupported_snapshot_manifest")
+    coverage = manifest.get("coverage", {})
+    for key in ("file_warnings", "replica_warnings"):
+        warnings = coverage.get(key, [])
+        if not isinstance(warnings, list):
+            raise BackupError("invalid_manifest_warnings")
+        for warning in warnings:
+            if not isinstance(warning, dict) or not isinstance(warning.get("reason"), str):
+                raise BackupError("invalid_manifest_warning")
+            safe_rel(warning.get("relative_path"))
     entries = manifest.get("files")
     if not isinstance(entries, list) or not entries or len(entries) > MAX_FILES:
         raise BackupError("invalid_manifest_files")
@@ -742,13 +751,18 @@ class SnapshotStore:
                 if file_warnings:
                     # Only a fully readable scan can confirm deletions. Keep saving
                     # files that were read, without claiming retained paths as new.
-                    skipped.update(previous.keys() - files.keys())
+                    for rel in sorted(previous.keys() - files.keys() - skipped):
+                        file_warnings.append({"relative_path": rel, "reason": "deletion_unconfirmed",
+                                              "stage": "source_scan", "error_code": None})
+                        skipped.add(rel)
                     files = previous | files
                     if sum(map(len, files.values())) > MAX_TOTAL:
                         raise BackupError("snapshot_size_limit")
-                # No clock throttle. Even no-change verifies actual files and source.
+                # Equal bytes can be freshly confirmed or retained from an older scan.
+                coverage = {**copy.deepcopy(COVERAGE), "omitted_core_fields": observation["omitted_core_fields"],
+                            "file_warnings": file_warnings}
                 if (previous_manifest and files == previous and previous_manifest.get("versions", {}) == (versions or {})
-                        and previous_manifest.get("coverage", {}).get("omitted_core_fields", []) == observation["omitted_core_fields"]):
+                        and previous_manifest.get("coverage") == coverage):
                     bundle = self.runtime / "snapshots" / previous_manifest["generation"]
                     if not bundle.exists():
                         write_bundle(bundle, previous, previous_manifest)
@@ -757,7 +771,6 @@ class SnapshotStore:
                     manifest = previous_manifest
                     outcome = "unchanged"
                 else:
-                    coverage = {**copy.deepcopy(COVERAGE), "omitted_core_fields": observation["omitted_core_fields"]}
                     manifest = make_manifest(files, versions=versions, coverage=coverage)
                     bundle = self.runtime / "snapshots" / manifest["generation"]
                     write_bundle(bundle, files, manifest)
@@ -834,6 +847,10 @@ class SnapshotStore:
         return value
 
 
+def bundle_warnings(coverage: dict) -> list:
+    return coverage.get("file_warnings", []) + coverage.get("replica_warnings", [])
+
+
 def replicate(bundle_root: Path, target: Path, runtime: Path | None = None) -> dict:
     with defender_attempt():
         return _replicate_with_warnings(bundle_root, target, runtime)
@@ -867,6 +884,8 @@ def _replicate(bundle_root: Path, target: Path, runtime: Path | None = None) -> 
         raise BackupError("unsafe_replica_target")
     files, manifest = verify_bundle(bundle_root)
     source_generation = manifest["generation"]
+    coverage = manifest.get("coverage", {})
+    inherited = bundle_warnings(coverage)
     file_warnings = []
     with writer_lock(target):
         recover_transaction(target)
@@ -886,6 +905,8 @@ def _replicate(bundle_root: Path, target: Path, runtime: Path | None = None) -> 
             if receipt.get("schema") != "millennium.replica.v2" or receipt.get("status") != "complete" or receipt.get("generation") != manifest["generation"] or receipt.get("manifest_sha256") != current_hash(bundle_root / MANIFEST):
                 raise BackupError("source_replica_receipt_mismatch")
             source_history = no_links(bundle_root / "history")
+            # A history transfer can fail without changing the current projection.
+            inherited.extend(w for w in receipt.get("file_warnings", []) if w not in inherited)
         wanted = {manifest["generation"]: (files, manifest)}
         if source_history.exists():
             candidates = sorted((x for x in source_history.iterdir() if GENERATION.fullmatch(x.name) and x.is_dir()),
@@ -930,7 +951,10 @@ def _replicate(bundle_root: Path, target: Path, runtime: Path | None = None) -> 
                     files[rel] = existing[rel]
                 else:
                     files.pop(rel, None)
-                manifest = make_manifest(files, versions=manifest.get("versions"), coverage=manifest.get("coverage"))
+                prior = coverage.get("replica_warnings", [])
+                if warning not in prior:
+                    coverage = {**coverage, "replica_warnings": prior + [warning]}
+                manifest = make_manifest(files, versions=manifest.get("versions"), coverage=coverage)
         else:
             raise BackupError("replica_retry_limit")
         verified_files, verified_manifest = verify_bundle(target)
@@ -940,12 +964,16 @@ def _replicate(bundle_root: Path, target: Path, runtime: Path | None = None) -> 
             if GENERATION.fullmatch(item.name) and item.name not in wanted:
                 verify_bundle(item)
                 remove_owned_tree(item)
+        file_warnings.extend(w for w in inherited if w not in file_warnings)
+        current = not file_warnings
+        scope = "complete_current_generation" if current else "current_files_with_previous_same_path_fallback"
+        if current and "file_warnings" not in coverage:
+            current, scope = None, "source_coverage_unknown"
         receipt = {"schema": "millennium.replica.v2", "status": "complete", "completed_utc": utc(),
                    "generation": manifest["generation"], "verified_files": len(files), "retained_generations": len(wanted),
                    "manifest_sha256": digest(read_bytes(target / MANIFEST)), "destination": str(target),
                    "source_generation": source_generation, "file_warnings": file_warnings,
-                   "current_data_copied": not bool(file_warnings),
-                   "verification_scope": "current_files_with_previous_same_path_fallback" if file_warnings else "complete_current_generation"}
+                   "current_data_copied": current, "verification_scope": scope}
         atomic_json(target / "replica-receipt.json", receipt)
         return receipt
 
@@ -1068,8 +1096,15 @@ def restore_plan(bundle: Path, target: Path) -> tuple[dict, dict[str, bytes]]:
     if "config/quick.css" in files:
         writes["config/quick.css"] = files["config/quick.css"]
     warnings += ["plugin_private_settings_not_restored", "component_program_assets_must_be_installed", "steam_ui_acceptance_separate"]
-    if manifest.get("coverage", {}).get("omitted_core_fields"):
+    coverage = manifest.get("coverage", {})
+    if coverage.get("omitted_core_fields"):
         warnings.append("unsupported_core_fields_omitted")
+    if "file_warnings" not in coverage:
+        warnings.append("source_coverage_unknown")
+    for warning in bundle_warnings(coverage):
+        rel = warning["relative_path"]
+        kind = "snapshot_file_may_be_previous" if rel in files else "snapshot_file_not_captured"
+        warnings.append(f"{kind}:{rel}:{warning['reason']}")
     plan = {"schema": "millennium.restore-plan.v2", "write_mode": "zero_write", "status": "blocked" if blockers else "ready",
             "generation": manifest["generation"], "target": str(target), "blockers": sorted(set(blockers)), "warnings": warnings,
             "files": [{"path": p, "before": current_hash(path_for(target, p)), "after": digest(b)} for p, b in writes.items()],
