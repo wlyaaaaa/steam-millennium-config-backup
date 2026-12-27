@@ -674,18 +674,16 @@ class BackupTests(unittest.TestCase):
         self.snap(); target = self.root / 'target'; fixture(target)
         plan, _ = m.restore_plan(self.dest, target)
         original = m.atomic_json
-        counts = {}
+        terminal_writes = []
         def count_terminal(path, value):
             if path.name == 'rollback.json' and value.get('status') in ('complete', 'rolled_back'):
-                key = value['status']
-                counts[key] = counts.get(key, 0) + 1
-                if counts[key] > 1:
-                    raise OSError('duplicate post-commit record write')
+                terminal_writes.append(value['status'])
             return original(path, value)
         with mock.patch.object(m, 'atomic_json', side_effect=count_terminal):
             result = m.restore(self.dest, target, expected_plan=plan['plan_sha256'])
             m.rollback_restore(target, result['rollback_id'])
-        self.assertEqual(counts, {'complete':1, 'rolled_back':1})
+        # Interrupted rollback can restore 'complete'. Let its original error surface.
+        self.assertEqual(terminal_writes, ['complete', 'rolled_back'])
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
