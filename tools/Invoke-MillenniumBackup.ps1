@@ -20,7 +20,14 @@ $utf8 = [Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding = $utf8
 $OutputEncoding = $utf8
 $engine = Join-Path $PSScriptRoot 'millennium_backup.py'
-$destination = [IO.Path]::GetFullPath($DestinationRoot)
+# After Set-Location the process directory can still point at the old installation.
+# Resolve the snapshot and the installation against the same PowerShell location.
+if ([string]::IsNullOrWhiteSpace($DestinationRoot)) { throw 'destination_required' }
+$paths = $ExecutionContext.SessionState.Path
+$destination = $paths.GetUnresolvedProviderPathFromPSPath($DestinationRoot)
+if ($TargetRoot) { $TargetRoot = $paths.GetUnresolvedProviderPathFromPSPath($TargetRoot) }
+if ($SourceRoot) { $SourceRoot = $paths.GetUnresolvedProviderPathFromPSPath($SourceRoot) }
+if ($RuntimeRoot) { $RuntimeRoot = $paths.GetUnresolvedProviderPathFromPSPath($RuntimeRoot) }
 if (-not $RuntimeRoot) { $RuntimeRoot = Join-Path $destination 'runtime' }
 $config = $null
 # Only the actual registered checkout on this host inherits the machine mapping.
