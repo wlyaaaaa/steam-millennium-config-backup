@@ -1418,6 +1418,19 @@ def source_size():
     return size, metrics
 
 
+def snapshot_time(metadata: dict, directory: str) -> tuple[dt.datetime, str]:
+    stamp = metadata.get("created_utc")
+    try:
+        created = dt.datetime.fromisoformat(stamp)
+    except (TypeError, ValueError):
+        # The generation name records UTC to the second, followed by a random suffix.
+        created = dt.datetime.fromisoformat(directory.partition("-")[0])
+        stamp = created.isoformat().replace("+00:00", "Z")
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=dt.timezone.utc)
+    return created, stamp
+
+
 def export_live(store, output: Path, static_output: Path | None = None) -> dict:
     """Publish measurements only; never capture, restore or execute components."""
     at = utc()
@@ -1437,7 +1450,7 @@ def export_live(store, output: Path, static_output: Path | None = None) -> dict:
             themes=dict(count=len(skins), active=active, text=f"{len(skins)} 套，正在穿 {active or '默认皮肤'}"),
             restore=dict(files=len(files), bytes=size, restorable=restorable, inventory=len(files)-restorable,
                 text=f"共 {len(files)} 个文件、{size/1024:.1f} KB；能直接带回 {restorable} 样，其余 {len(files)-restorable} 个是清单"),
-            saved_at=manifest["created_utc"], plugin_files=sum(p.startswith("plugins/") for p in files),
+            saved_at=snapshot_time(manifest, manifest["generation"])[1], plugin_files=sum(p.startswith("plugins/") for p in files),
             theme_files=sum(p.startswith("themes/") for p in files))
         value.update(plugin_list=rows, theme_list=skins)
         if bundle_warnings(manifest["coverage"]):
@@ -1481,24 +1494,29 @@ def export_live(store, output: Path, static_output: Path | None = None) -> dict:
         if metrics["saved_at"] is None:
             raise BackupError("static_requires_verified_snapshot")
         prior = parse_json(static_output.read_bytes(), "live-static") if static_output.exists() else {}
-        history, previous = [], None
-        for bundle in sorted((store.runtime / "snapshots").glob("*/")):
+        snapshots = []
+        for bundle in (store.runtime / "snapshots").glob("*/"):
             if not GENERATION.fullmatch(bundle.name):
                 continue
             saved, metadata = verify_bundle(bundle)
-            settings = parse_json(saved["config/config.json"], "core")
-            plugins = {p.split("/")[1] for p in saved if p.startswith("plugins/")}
-            selected = settings["themes"]["activeTheme"]
-            row = dict(at=metadata["created_utc"], state_text="已保存", added=None, removed=None,
+            created, stamp = snapshot_time(metadata, bundle.name)
+            selected = parse_json(saved["config/config.json"], "core")["themes"]["activeTheme"]
+            # Keep only verified file hashes while ordering the snapshots.
+            hashes = {entry["path"]: entry["sha256"] for entry in metadata["files"]}
+            snapshots.append((created, bundle.name, stamp, hashes, selected))
+        history, previous = [], None
+        for _, _, stamp, hashes, selected in sorted(snapshots):
+            plugins = {p.split("/")[1] for p in hashes if p.startswith("plugins/")}
+            row = dict(at=stamp, state_text="已保存", added=None, removed=None,
                        theme_before=None, theme_after=selected, text="可用历史起点；没有更早一份可比")
             if previous:
                 old, old_plugins, old_theme = previous
                 added, removed = sorted(plugins-old_plugins), sorted(old_plugins-plugins)
-                changed = sum(old.get(p) != saved.get(p) for p in old.keys() | saved.keys())
+                changed = sum(old.get(p) != hashes.get(p) for p in old.keys() | hashes.keys())
                 text = f"多了：{'、'.join(added) or '无'}；少了：{'、'.join(removed) or '无'}；皮肤：{old_theme} → {selected}；设置或清单变化 {changed} 个文件"
                 row.update(added=added, removed=removed, theme_before=old_theme, files_changed=changed, text=text)
             history.append(row)
-            previous = saved, plugins, selected
+            previous = hashes, plugins, selected
         size, source_counts = source_size()
         static = dict(v=1, at=prior.get("at", at), scope="已保存的换装记录", metrics=dict(history=history[::-1], **source_counts),
             size=dict(size, at=prior.get("size", {}).get("at", at)))

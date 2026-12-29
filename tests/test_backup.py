@@ -138,7 +138,14 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(manifest['schema'], m.SCHEMA)
 
     def test_live_comparison_history_and_unchanged_static_time(self):
-        self.snap()
+        def snap_at(stamp, suffix):
+            with mock.patch.object(m, 'utc', return_value=stamp), mock.patch.object(
+                    m, 'generation_id', return_value='20261229T230000Z-' + suffix * 12):
+                self.snap()
+
+        early = '2026-12-29T23:00:00.100000Z'
+        late = '2026-12-29T23:00:00.700000Z'
+        snap_at(early, 'f')
         live, static = self.dest / 'runtime/live.json', self.dest / 'docs/live.snapshot.json'
         m.export_live(self.store, live, static)
         first, stamp = static.read_bytes(), static.stat().st_mtime_ns
@@ -154,12 +161,23 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(value['metrics']['changes']['modified'], 1)
         self.assertEqual(value['metrics']['changes']['total'], 1)
         put(self.source, 'plugins/extra/plugin.json', {'name': 'extra', 'version': '1.0'})
-        self.snap()
+        snap_at(late, '0')
         m.export_live(self.store, live, static)
         history = json.loads(static.read_bytes())['metrics']['history']
         self.assertEqual(history[0]['added'], ['extra'])
         self.assertEqual(history[0]['removed'], [])
+        self.assertEqual(history[0]['files_changed'], 2)
+        self.assertEqual([row['at'] for row in history], [late, early])
         self.assertEqual(history[0]['theme_after'], 'Test')
+        (self.source / 'plugins/extra').rename(self.root / 'extra')
+        # Same instant as '0' in a different ISO spelling: only the suffix breaks the tie.
+        snap_at('2026-12-29T23:00:00.700000+00:00', '8')
+        m.export_live(self.store, live, static)
+        history = json.loads(static.read_bytes())['metrics']['history']
+        self.assertEqual(history[0]['added'], [])
+        self.assertEqual(history[0]['removed'], ['extra'])
+        self.assertEqual(history[0]['files_changed'], 1)
+        self.assertEqual(history[1]['added'], ['extra'])
         original = m.read_bytes
         def unreadable(path):
             if path == self.source / 'config/quick.css':
