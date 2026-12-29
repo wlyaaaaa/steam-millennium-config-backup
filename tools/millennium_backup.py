@@ -779,12 +779,23 @@ class SnapshotStore:
                 pointer = {"schema": "millennium.current.v2", "generation": manifest["generation"],
                            "manifest_sha256": digest(read_bytes(bundle / MANIFEST)), "verified_utc": utc()}
                 atomic_json(self.runtime / "current.json", pointer)
+                state_path = self.runtime / "snapshot-state.json"
+                success = pointer["verified_utc"]
+                if file_warnings:
+                    success = None
+                    if previous_manifest and state_path.is_file():
+                        prior = parse_json(read_bytes(state_path), "snapshot-state")
+                        if prior.get("manifest_sha256") == digest(encoded(previous_manifest)):
+                            coverage = previous_manifest.get("coverage", {})
+                            success = prior.get("lastCompleteUtc")
+                            if "file_warnings" in coverage and not bundle_warnings(coverage):
+                                success = prior.get("lastSnapshotUtc")
                 # Compatibility projection for old human/owner references, now hash-bound.
-                atomic_json(self.runtime / "snapshot-state.json", {"schema": "millennium.snapshot-state.v2",
+                atomic_json(state_path, {"schema": "millennium.snapshot-state.v2", "lastCompleteUtc": success,
                     "lastSnapshotUtc": pointer["verified_utc"], "sourceRoot": str(self.source),
-                    "destinationRoot": str(self.destination), "copiedFiles": len(files),
+                    "destinationRoot": str(self.destination), "copiedFiles": len(files.keys() - skipped),
                     "generation": manifest["generation"], "manifest_sha256": pointer["manifest_sha256"]})
-                self.prune(keep, manifest["generation"])
+                self.prune(keep, manifest["generation"], partial=bool(file_warnings))
                 return self.receipt("complete" if file_warnings else outcome,
                                     generation=manifest["generation"], verified_files=len(files),
                                     recovered=recovered, omitted_core_fields=observation["omitted_core_fields"],
@@ -795,13 +806,17 @@ class SnapshotStore:
                 self.receipt("failed", reason=str(exc) if isinstance(exc, BackupError) else type(exc).__name__)
                 raise
 
-    def prune(self, keep: int, current: str) -> None:
+    def prune(self, keep: int, current: str, *, partial: bool = False) -> None:
         history = self.runtime / "snapshots"
         items = sorted((p for p in history.iterdir() if GENERATION.fullmatch(p.name) and p.is_dir()),
                        key=lambda p: p.stat().st_mtime_ns, reverse=True) if history.exists() else []
-        survivors = {current} | {p.name for p in [x for x in items if x.name != current][:keep - 1]}
+        survivors = {current}
+        if partial and (anchor := recovery_anchor(history)):
+            survivors.add(anchor["generation"])
         for item in items:
-            if item.name not in survivors:
+            if len(survivors) < keep:
+                survivors.add(item.name)
+            elif item.name not in survivors:
                 verify_bundle(item)
                 remove_owned_tree(item)
 
@@ -810,14 +825,16 @@ class SnapshotStore:
         value = {"schema": "millennium.status.v2", "write_mode": "zero_write", "status": "healthy"}
         try:
             files, manifest = verify_bundle(self.destination)
+            value.update(generation=manifest["generation"], verified_files=len(files), coverage=manifest["coverage"])
             file_warnings = []
             source_files, observation = read_source(self.source, file_warnings=file_warnings)
             changes = None if file_warnings else [{"path": p, "change": "added" if p not in files else "deleted" if p not in source_files else "modified"}
                        for p in sorted(set(files) | set(source_files)) if files.get(p) != source_files.get(p)]
-            value.update(generation=manifest["generation"], verified_files=len(files), changes=changes,
-                         coverage=manifest["coverage"], omitted_core_fields=observation["omitted_core_fields"])
+            value.update(changes=changes, omitted_core_fields=observation["omitted_core_fields"])
             if changes:
                 value["status"] = "source_changed"
+            if bundle_warnings(manifest["coverage"]):
+                value.update(status="needs_attention", reason="snapshot_incomplete")
             if file_warnings:
                 value.update(status="needs_attention", reason="source_optional_files_unreadable", file_warnings=file_warnings)
         except (BackupError, OSError) as exc:
@@ -837,9 +854,12 @@ class SnapshotStore:
             state = parse_json(read_bytes(state_path), "snapshot-state")
             if state.get("schema") == "millennium.snapshot-state.v2" and (state.get("generation") != value.get("generation") or state.get("manifest_sha256") != current_hash(self.destination / MANIFEST)):
                 value.update(status="needs_attention", reason="state_manifest_mismatch")
-            last = dt.datetime.fromisoformat(state["lastSnapshotUtc"].replace("Z", "+00:00"))
+            stamp = state.get("lastCompleteUtc", None if bundle_warnings(value.get("coverage", {})) else state["lastSnapshotUtc"])
+            if not stamp:
+                return value
+            last = dt.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
             age = (dt.datetime.now(dt.timezone.utc) - last).total_seconds() / 3600
-            value["last_success_utc"] = state["lastSnapshotUtc"]
+            value["last_success_utc"] = stamp
             value["age_hours"] = round(age, 2)
             if age < -1:
                 value["status"] = "needs_attention"
@@ -849,6 +869,22 @@ class SnapshotStore:
 
 def bundle_warnings(coverage: dict) -> list:
     return coverage.get("file_warnings", []) + coverage.get("replica_warnings", [])
+
+
+def recovery_anchor(history: Path) -> dict | None:
+    """Prefer the newest fully captured generation, then a verified legacy bundle."""
+    if not no_links(history).is_dir():
+        return None
+    candidates = []
+    for item in history.iterdir():
+        if not GENERATION.fullmatch(item.name) or not item.is_dir():
+            continue
+        manifest = verify_bundle(item)[1]
+        if manifest["generation"] != item.name:
+            raise BackupError("history_generation_mismatch")
+        if not bundle_warnings(manifest.get("coverage", {})):
+            candidates.append(manifest)
+    return max(candidates, key=lambda m: ("file_warnings" in m.get("coverage", {}), m["created_utc"]), default=None)
 
 
 def replicate(bundle_root: Path, target: Path, runtime: Path | None = None) -> dict:
@@ -867,6 +903,8 @@ def _replicate_with_warnings(bundle_root: Path, target: Path, runtime: Path | No
         if not Path(path).is_relative_to(root):
             raise
         warning = file_warning(exc, Path(path).relative_to(root), "replica_copy")
+        if Path(path).is_relative_to(root / "history"):
+            warning = _replica_warning(exc, root, "history_copy")
         if warning is None:
             raise
         # Transactions retain durable preimages; never label blocked bytes verified.
@@ -889,10 +927,10 @@ def _replicate(bundle_root: Path, target: Path, runtime: Path | None = None) -> 
     file_warnings = []
     with writer_lock(target):
         recover_transaction(target)
-        existing = managed_files(target)
+        previous = None
         if (target / MANIFEST).exists():
-            verify_bundle(target, protected_missing=_unresolved_replica_paths(target))
-        elif existing:
+            existing, previous = verify_bundle(target, protected_missing=_unresolved_replica_paths(target))
+        elif existing := managed_files(target):
             raise BackupError("unowned_replica_destination")
         source_runtime = no_links(runtime or bundle_root / "runtime")
         if runtime is not None:
@@ -933,6 +971,11 @@ def _replicate(bundle_root: Path, target: Path, runtime: Path | None = None) -> 
                     file_warnings.append(warning)
                     # An interrupted historical bundle is not advertised as verified.
         for attempt in range(len(files) + 1):
+            # A prior history copy may have failed even though the root was complete.
+            if previous and (file_warnings or inherited) and not bundle_warnings(previous.get("coverage", {})):
+                old = history / previous["generation"]
+                if not old.exists():
+                    write_bundle(old, existing, previous)
             try:
                 publish(target, files, manifest, existing)
                 break
@@ -960,17 +1003,21 @@ def _replicate(bundle_root: Path, target: Path, runtime: Path | None = None) -> 
         verified_files, verified_manifest = verify_bundle(target)
         if verified_files != files or verified_manifest != manifest:
             raise BackupError("replica_projection_readback_failed")
+        file_warnings.extend(w for w in inherited if w not in file_warnings)
+        retained = set(wanted)
+        if file_warnings and (anchor := recovery_anchor(history)):
+            retained.add(anchor["generation"])
         for item in history.iterdir():
-            if GENERATION.fullmatch(item.name) and item.name not in wanted:
+            if GENERATION.fullmatch(item.name) and item.name not in retained:
                 verify_bundle(item)
                 remove_owned_tree(item)
-        file_warnings.extend(w for w in inherited if w not in file_warnings)
+        retained_count = sum((history / name).is_dir() for name in retained)
         current = not file_warnings
         scope = "complete_current_generation" if current else "current_files_with_previous_same_path_fallback"
         if current and "file_warnings" not in coverage:
             current, scope = None, "source_coverage_unknown"
         receipt = {"schema": "millennium.replica.v2", "status": "complete", "completed_utc": utc(),
-                   "generation": manifest["generation"], "verified_files": len(files), "retained_generations": len(wanted),
+                   "generation": manifest["generation"], "verified_files": len(files), "retained_generations": retained_count,
                    "manifest_sha256": digest(read_bytes(target / MANIFEST)), "destination": str(target),
                    "source_generation": source_generation, "file_warnings": file_warnings,
                    "current_data_copied": current, "verification_scope": scope}
@@ -1000,7 +1047,7 @@ def _unresolved_replica_paths(target):
             or receipt.get("verification_scope") != "retained_recoverable_state"):
         return set()
     return {safe_rel(w["relative_path"]) for w in receipt.get("file_warnings", [])
-            if w.get("reason") == "antivirus_removed"}
+            if w.get("reason") == "antivirus_removed" and w.get("stage") != "history_copy"}
 
 
 def assert_steam_stopped(target: Path | None = None) -> None:
@@ -1248,6 +1295,14 @@ def export_live(store, output: Path, static_output: Path | None = None) -> dict:
             saved_at=manifest["created_utc"], plugin_files=sum(p.startswith("plugins/") for p in files),
             theme_files=sum(p.startswith("themes/") for p in files))
         value.update(plugin_list=rows, theme_list=skins)
+        if bundle_warnings(manifest["coverage"]):
+            metrics["saved_at"] = None
+            value["scope"] += "；本次有文件没存全，保存日期只算上次完整备份"
+            state_path = store.runtime / "snapshot-state.json"
+            state = parse_json(read_bytes(state_path), "snapshot-state") if state_path.is_file() else {}
+            if state.get("manifest_sha256") == digest(encoded(manifest)):
+                anchor = recovery_anchor(store.runtime / "snapshots")
+                metrics["saved_at"] = anchor["created_utc"] if anchor and "file_warnings" in anchor.get("coverage", {}) else None
         value["file_list"] = [dict(text=p, bytes=len(b), state_text="可直接恢复" if p.startswith("config/") else "仅清单")
                               for p, b in sorted(files.items())]
         warnings = []
