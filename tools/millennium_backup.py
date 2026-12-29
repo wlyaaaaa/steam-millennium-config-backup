@@ -6,6 +6,7 @@ not executable assets or plugin-private data. No command downloads or runs plugi
 from __future__ import annotations
 
 import argparse
+import configparser
 import contextlib
 import copy
 import datetime as dt
@@ -670,6 +671,144 @@ def publish(root: Path, files: dict[str, bytes], manifest: dict,
     verify_bundle(root)
 
 
+def parse_vdf(text: str) -> dict:
+    # KeyValues text only. Unsupported directives, duplicates and malformed data
+    # fall back to a byte summary. Never follow includes or read other files.
+    token = re.compile(r'\s+|//[^\n]*|"(?:\\.|[^"\\])*"|[{}]|[^\s{}"]+')
+    stack, key, pos = [{}], None, 0
+    for match in token.finditer(text):
+        if match.start() != pos:
+            raise ValueError
+        pos = match.end()
+        word = match[0]
+        if word.isspace() or word.startswith("//"):
+            continue
+        if word == "}":
+            if len(stack) == 1 or key is not None:
+                raise ValueError
+            stack.pop()
+        elif word == "{":
+            if key is None or len(stack) >= 64:
+                raise ValueError
+            stack[-1][key] = child = {}
+            stack.append(child)
+            key = None
+        else:
+            word = word[1:-1] if word.startswith('"') else word
+            if key is None:
+                if word in stack[-1] or word.startswith("#"):
+                    raise ValueError
+                key = word
+            else:
+                stack[-1][key], key = word, None
+    if pos != len(text) or len(stack) != 1 or key is not None:
+        raise ValueError
+    return stack[0]
+
+
+def summary_fields(path: str, data: bytes):
+    suffix = PurePosixPath(path).suffix.lower()
+    if suffix == ".json":
+        return parse_json(data, path)
+    text = data.decode("utf-8-sig")
+    if "\0" in text:
+        raise ValueError
+    if suffix == ".vdf":
+        return parse_vdf(text)
+    if suffix == ".ini":
+        parser = configparser.ConfigParser(interpolation=None)
+        parser.optionxform = str
+        parser.read_string("[DEFAULT]\n" + text)
+        return {s: dict(parser[s]) for s in parser if parser[s]}
+    if suffix == ".css":
+        # Compare declaration names, never echo selectors, URLs or values.
+        fields = {}
+        # A quoted value can itself contain "; name: ...". Keep it opaque.
+        text = re.sub(r"""("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|/\*.*?\*/""",
+                      lambda m: digest(m[1].encode()) if m[1] else "", text, flags=re.S)
+        for name, value in re.findall(r"(?:[{;])\s*([\w-]+)\s*:\s*([^;{}]*)", text):
+            fields.setdefault(name, []).append(value.strip())
+        return {name: tuple(values) for name, values in fields.items()}
+    raise ValueError
+
+
+def public_label(name: str) -> str:
+    if any(name in keys for keys in CORE_FIELDS.values()) and not SENSITIVE_KEY.search(name):
+        return name
+    if (not re.fullmatch(r"[\w .()'-]{1,64}", name) or SENSITIVE_TEXT.search(name)
+            or re.search(r"pass.?word|passwd|secret|token|api.?key|auth(?!ors?$)|cookie|account|user.?name|"
+                         r"steam.?id|credential|private.?key|session|登录|密码|账号|\d{7,}|[a-z0-9]{32,}|"
+                         r"^(users?|login|email|pwd|credentials?)$", name, re.I)):
+        return "（已隐藏）"
+    return name
+
+
+def field_changes(old, new, keys=()):
+    if type(old) is type(new) and not isinstance(old, (list, dict)) and old == new:
+        return
+    label = ".".join(keys) or "内容"
+    if keys and keys[-1] == "（已隐藏）":
+        if old != new:
+            yield "修改 " + label
+    elif isinstance(old, dict) and isinstance(new, dict):
+        for key in sorted(old.keys() | new.keys()):
+            path = (*keys, public_label(key))
+            if key in old and key in new:
+                yield from field_changes(old[key], new[key], path)
+            else:
+                yield ("新增 " if key in new else "删除 ") + ".".join(path)
+    elif isinstance(old, list) and isinstance(new, list):
+        if keys == ("plugins", "enabledPlugins") and all(isinstance(x, str) for x in old + new):
+            before, after = set(old), set(new)
+            for name in sorted(after - before):
+                yield "启用插件 " + public_label(name)
+            for name in sorted(before - after):
+                yield "停用插件 " + public_label(name)
+            if before == after and old != new:
+                yield "修改插件顺序或重复项"
+        else:
+            for i, (a, b) in enumerate(zip(old, new)):
+                yield from field_changes(a, b, (*keys, str(i)))
+            if len(old) != len(new):
+                yield f"{label} 项数 {len(old)} → {len(new)}"
+    elif keys == ("themes", "activeTheme") and isinstance(old, str) and isinstance(new, str):
+        yield f"切换主题 {public_label(old) if old else '默认'} → {public_label(new) if new else '默认'}"
+    elif isinstance(old, bool) and isinstance(new, bool):
+        yield ("开启 " if new else "关闭 ") + label
+    else:
+        yield "修改 " + label
+
+
+def change_detail(path: str, old: bytes | None, new: bytes | None) -> str:
+    if old == new:
+        return ""
+    def stamp(data):
+        return "无" if data is None else f"{len(data)} 字节 SHA-256 {digest(data)[:12]}"
+    if old is not None and new is not None:
+        try:
+            parts = []
+            for part in field_changes(summary_fields(path, old), summary_fields(path, new)):
+                if len(parts) == 8 or len("；".join([*parts, part])) > 237:
+                    return "；".join(parts) + "；…" if parts else part[:237] + "…"
+                parts.append(part)
+            if parts:
+                return "；".join(parts)
+        except (BackupError, ValueError, configparser.Error, RecursionError):
+            pass
+    action = "新增文件 " if old is None else "删除文件 " if new is None else ""
+    return f"{action}{stamp(old)} → {stamp(new)}"
+
+
+def change_summaries(before, after):
+    result = {}
+    for path in sorted(before.keys() | after.keys()):
+        if before.get(path) != after.get(path):
+            result[path] = change_detail(path, before.get(path), after.get(path))
+            if len(result) == 12:
+                break
+    return result
+
+
 class SnapshotStore:
     def __init__(self, source: Path, destination: Path, runtime: Path | None = None):
         self.source, self.destination = no_links(source), no_links(destination)
@@ -796,12 +935,17 @@ class SnapshotStore:
                     "destinationRoot": str(self.destination), "copiedFiles": len(files.keys() - skipped),
                     "generation": manifest["generation"], "manifest_sha256": pointer["manifest_sha256"]})
                 self.prune(keep, manifest["generation"], partial=bool(file_warnings))
-                return self.receipt("complete" if file_warnings else outcome,
+                result = self.receipt("complete" if file_warnings else outcome,
                                     generation=manifest["generation"], verified_files=len(files),
                                     recovered=recovered, omitted_core_fields=observation["omitted_core_fields"],
                                     file_warnings=file_warnings, current_data_copied=not bool(file_warnings),
                                     updated_files=[p for p in files if p not in skipped],
                                     verification_scope="current_files_with_previous_same_path_fallback" if file_warnings else "complete_current_generation")
+                # Only this invocation reports the delta. Persisting it in last_run
+                # would repeat stale changes on every subsequent healthy Status.
+                if previous_manifest and not file_warnings and previous != files:
+                    result["change_summary"] = change_summaries(previous, files)
+                return result
             except Exception as exc:
                 self.receipt("failed", reason=str(exc) if isinstance(exc, BackupError) else type(exc).__name__)
                 raise
@@ -833,6 +977,7 @@ class SnapshotStore:
             value.update(changes=changes, omitted_core_fields=observation["omitted_core_fields"])
             if changes:
                 value["status"] = "source_changed"
+                value["change_summary"] = change_summaries(files, source_files)
             if bundle_warnings(manifest["coverage"]):
                 value.update(status="needs_attention", reason="snapshot_incomplete")
             if file_warnings:
@@ -1317,7 +1462,9 @@ def export_live(store, output: Path, static_output: Path | None = None) -> dict:
         counts = {kind: len(paths) for kind, paths in changes.items()}
         total = sum(counts.values())
         labels = {"added": "多出", "modified": "改了", "deleted": "少了"}
-        value["change_list"] = [dict(text=path, state_text=labels[kind])
+        summaries = change_summaries(files, source)
+        value["change_list"] = [dict(text=path, state_text=labels[kind] + (" · " + summaries[path]
+                                     if kind == "modified" and path in summaries else ""))
                                 for kind, paths in changes.items() for path in paths]
         current = parse_json(source["config/config.json"], "core")
         metrics["themes"]["current_active"] = current["themes"]["activeTheme"]

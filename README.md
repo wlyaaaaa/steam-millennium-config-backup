@@ -19,6 +19,10 @@ git diff HEAD -- config plugins themes snapshot-manifest.json
 
 `Status` 核对本地旧快照与现用配置。核对已有异盘快照时，给 `Verify` 明确指定该快照的 `-DestinationRoot`。可选源文件读不全时，`changes` 为 `null`，`file_warnings` 说明原因。未通过核验就保留现场，不发布。
 
+看到 `source_changed` 时，`changes` 仍列出全部文件变动，`change_summary` 按路径给出前 12 个文件的摘要。比如「停用插件 sample」「关闭 themes.allowedScripts」。每个文件最多列 8 项、240 个字符，省略处标「…」。摘要显示设置名、开关方向和插件或主题名，隐藏敏感字段名，不列普通设置值。快捷样式按属性比较，无法细分时列出字节数和 SHA-256（文件指纹）前 12 位。
+
+实况的修改明细沿用这份摘要。`Snapshot` 完整更新已有快照时也会在本次返回中列出变化。首次保存、没有变化或源文件读不全时均不附摘要。
+
 实况页通过 `docs/live.contract.json` 读取现有小输出。`Snapshot` 完成后顺带更新被忽略的
 `runtime/live.json`；`Status`、`Verify` 仍然零写入。需要单独刷新测量时运行
 `pwsh -File tools/Invoke-MillenniumBackup.ps1 -Mode Live`，只写测量，不备份或恢复 Steam。
