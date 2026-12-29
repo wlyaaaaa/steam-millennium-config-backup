@@ -28,6 +28,11 @@ try{
  $a=Invoke-Case Status @('-SourceRoot',$source)
  Assert-Case ($a.code -eq 0 -and $a.value.status -eq 'healthy') 'portable status does not depend on the live scheduled task'
  Assert-Case ((Signature $destination) -ceq $before) 'Windows status changes no snapshot or runtime bytes/timestamps'
+ $css=Join-Path $source 'config/quick.css'
+ Set-Content -LiteralPath $css -Value 'body { color: blue; }' -Encoding utf8
+ $a=Invoke-Case Status @('-SourceRoot',$source)
+ Assert-Case ($a.code -eq 0 -and $a.value.status -eq 'source_changed' -and $a.value.change_summary.'config/quick.css' -like '*color*') 'Windows status reports the changed CSS property'
+ Assert-Case ((Signature $destination) -ceq $before) 'Windows change summary leaves snapshot and runtime untouched'
  $a=Invoke-Case Verify
  Assert-Case ($a.code -eq 0 -and $a.value.status -eq 'verified') 'Windows Verify validates the manifest'
  & $PythonExecutable -I -B -c 'import json,sys;from pathlib import Path;p=Path(sys.argv[1])/"config/config.json";v=json.loads(p.read_text());v["general"]["accentColor"]="blue";p.write_text(json.dumps(v),encoding="utf-8")' $target

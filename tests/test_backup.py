@@ -56,6 +56,77 @@ class BackupTests(unittest.TestCase):
     def snap(self, **kwargs):
         return self.store.snapshot(**kwargs)
 
+    def test_change_summary_status_live_and_snapshot(self):
+        self.assertNotIn('change_summary', self.snap())
+        self.assertNotIn('change_summary', self.store.status())
+        data = core('do-not-print-this-value')
+        data['plugins']['enabledPlugins'] = ['extra']
+        data['themes']['activeTheme'] = 'default'
+        data['network']['proxyPassword'] = 'do-not-print-this-password'
+        put(self.source, 'config/config.json', data)
+        put(self.source, 'plugins/extra/plugin.json', {'name': 'extra'})
+        put(self.source, 'config/quick.css', b'body { color: blue; }\n')
+        before = file_view(self.dest)
+        status = self.store.status()
+        self.assertEqual(file_view(self.dest), before)
+        self.assertEqual(status['status'], 'source_changed')
+        summary = status['change_summary']
+        for text in ('修改 general.accentColor', '启用插件 extra', '停用插件 sample', '切换主题 Test → default'):
+            self.assertIn(text, summary['config/config.json'])
+        self.assertIn('color', summary['config/quick.css'])
+        self.assertNotIn('do-not-print', str(summary))
+        live = m.export_live(self.store, self.root / 'live.json')
+        self.assertIn(summary['config/config.json'], str(live['change_list']))
+        self.assertEqual(self.snap()['change_summary'], summary)
+        self.assertNotIn('change_summary', str(self.store.status()))
+        self.assertNotIn('change_summary', self.snap())
+
+    def test_field_changes_nested_keys_and_redaction(self):
+        old = {'themes': {'allowedScripts': True, 'colors': {'old': 'a'}},
+               'account': {'privateName': 1}, 'api_key': 'privateValue'}
+        new = {'themes': {'allowedScripts': False, 'colors': {'new': 'b'}},
+               'account': {'privateName': 2}, 'api_key': 'privateNew', '76561191234567890': 1}
+        detail = m.change_detail('a.json', m.encoded(old), m.encoded(new))
+        for part in ('关闭 themes.allowedScripts', '新增 themes.colors.new', '删除 themes.colors.old'):
+            self.assertIn(part, detail)
+        for private in ('private', 'api_key', '7656119'):
+            self.assertNotIn(private, detail)
+        detail = m.change_detail('theme.json', b'{}', b'{"author":"privateName","authorization":"privateKey"}')
+        self.assertIn('新增 author', detail)
+        self.assertNotIn('authorization', detail)
+        self.assertNotIn('private', detail)
+
+    def test_css_strings_are_not_declarations(self):
+        raw = b'body { content: "label; privateName: a"; color: red; }'
+        detail = m.change_detail('quick.css', raw, raw.replace(b': a', b': b'))
+        self.assertEqual(detail, '修改 content')
+
+    def test_text_fields_and_binary_fallback(self):
+        for path, raw in [('a.ini', b'[UI]\nScale=100\npassword=hidden\n'),
+                          ('a.vdf', b'// prefs\n"UI" { "Scale" "100" "password" "hidden" }')]:
+            detail = m.change_detail(path, raw, raw.replace(b'100', b'120').replace(b'hidden', b'newSecret'))
+            self.assertIn('UI.Scale', detail)
+            self.assertNotIn('hidden', detail)
+            self.assertNotIn('newSecret', detail)
+            self.assertNotIn('password', detail)
+        for path in ('a.bin', 'a.json', 'a.vdf', 'a.ini'):
+            old, new = b'\xff\x00', b'\x00xyz'
+            self.assertEqual(m.change_detail(path, old, old), '')
+            detail = m.change_detail(path, old, new)
+            for part in ('2 字节', '4 字节', m.digest(old)[:12], m.digest(new)[:12]):
+                self.assertIn(part, detail)
+
+    def test_summary_limits(self):
+        def detail(n, width=1):
+            return m.change_detail('a.json', b'{}', m.encoded({'颜' * width + str(i): i for i in range(n)}))
+        self.assertFalse(detail(8).endswith('…'))
+        self.assertTrue(detail(9).endswith('…'))
+        self.assertLessEqual(len(detail(8, 60)), 240)
+        self.assertTrue(detail(8, 60).endswith('…'))
+        files = {str(i): b'value' for i in range(13)}
+        self.assertEqual(len(m.change_summaries({}, files)), 12)
+        self.assertEqual(m.change_summaries(files, files), {})
+
     def test_first_snapshot_and_exclusions(self):
         put(self.source, 'plugins/sample/private-config.json', {'token': 'never copy'})
         put(self.source, 'id_cache.json', {'id': 'never copy'})
@@ -116,6 +187,7 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(value['status'], 'needs_attention')
         self.assertEqual(value['reason'], 'source_optional_files_unreadable')
         self.assertIsNone(value['changes'])
+        self.assertNotIn('change_summary', value)
         self.assertEqual(value['generation'], first['generation'])
         self.assertEqual(value['file_warnings'][0]['relative_path'], 'config/quick.css')
         self.assertEqual(value['file_warnings'][0]['reason'], 'source_disappeared')
