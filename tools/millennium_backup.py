@@ -173,7 +173,15 @@ def atomic_write(path: Path, data: bytes) -> None:
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(temp, path)
+        # Windows can transiently deny file replacement while another process scans it.
+        for delay in (0.025, 0.075, 0.15, None):
+            try:
+                os.replace(temp, path)
+                break
+            except OSError as exc:
+                if delay is None or getattr(exc, "winerror", None) not in (5, 32):
+                    raise
+                time.sleep(delay)
     except OSError as exc:
         exc.warning_path = path
         raise

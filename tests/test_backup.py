@@ -775,5 +775,26 @@ class BackupTests(unittest.TestCase):
         # Interrupted rollback can restore 'complete'. Let its original error surface.
         self.assertEqual(terminal_writes, ['complete', 'rolled_back'])
 
+    def test_atomic_write_retries_transient_windows_replace_error(self):
+        target = self.root / 'transient.txt'
+        target.write_bytes(b'old')
+        real_replace = os.replace
+        attempts = []
+
+        def flaky_replace(src, dst):
+            attempts.append(dst)
+            if len(attempts) == 1:
+                exc = PermissionError(13, 'Access is denied')
+                exc.winerror = 5
+                raise exc
+            return real_replace(src, dst)
+
+        with mock.patch.object(m.os, 'replace', side_effect=flaky_replace), \
+             mock.patch.object(m.time, 'sleep') as sleep:
+            m.atomic_write(target, b'new')
+        self.assertEqual(target.read_bytes(), b'new')
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual(sleep.call_count, 1)
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
